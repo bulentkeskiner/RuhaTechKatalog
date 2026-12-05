@@ -13,6 +13,7 @@ import {
 } from './github-publish.js';
 import { subscribeTags, addTag, deleteTag, renameTag, seedTagsFromProducts } from './tags-store.js';
 import { initPriceList, setPriceListProducts, showPriceList } from './pricelist.js';
+import { initPoster, setPosterProducts, showPoster } from './poster.js';
 
 // ---------------------------------------------------------------------------
 // Auth guard
@@ -69,6 +70,9 @@ function handleRoute() {
   } else if (hash.startsWith('#/pricelist')) {
     showView('priceListView');
     showPriceList(hash === '#/pricelist/onizleme' ? 2 : 1);
+  } else if (hash === '#/katalog' || hash.startsWith('#/katalog/')) {
+    showView('posterView');
+    showPoster(hash);
   } else if (hash === '#/tags') {
     showView('tagsView');
   } else if (hash === '#/settings') {
@@ -81,6 +85,7 @@ function handleRoute() {
 window.addEventListener('hashchange', handleRoute);
 
 initPriceList();
+initPoster();
 
 // ---------------------------------------------------------------------------
 // State
@@ -99,6 +104,7 @@ function boot() {
   subscribeProducts((items) => {
     products = items;
     setPriceListProducts(items);
+    setPosterProducts(items);
     populateFilterOptions();
     renderTable();
     renderStats();

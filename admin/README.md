@@ -123,3 +123,14 @@ admin/
   firestore.indexes.json
   .firebaserc           Firebase proje ID'nizi buraya da yazın (default alanı)
 ```
+
+---
+
+## Katalog Görseli (şablonlu paylaşım görselleri)
+
+Panelde **Katalog Görseli** menüsü: şablon seçilir → form doldurulur → canlı önizleme → **Görseli Oluştur** ile 2160 px genişliğinde JPG üretilir (telefonda doğrudan WhatsApp/Instagram'a paylaşılabilir).
+
+Hazır şablonlar: **Model Listesi** (ürün tanıtımı + markalara göre uyumlu modeller), **Tek Ürün** (gönderi/hikaye boyutları, katalogdan doldurulabilir), **Ürün Vitrini** (katalogdan seçilen ürünlerin ızgarası).
+
+- Girilen bilgiler ve yüklenen görseller yalnızca o tarayıcıda (IndexedDB) saklanır; Firebase'e yazılmaz.
+- Yeni şablon eklemek: `js/poster-templates.js` içindeki `TEMPLATES` dizisine alan şeması + `render()` içeren bir nesne, `css/poster.css`'e `.pst-<id>` stilleri. Form, şemadan otomatik oluşur.

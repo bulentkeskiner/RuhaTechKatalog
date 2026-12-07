@@ -512,5 +512,144 @@ const showcaseTemplate = {
   },
 };
 
-export const TEMPLATES = [modelsTemplate, productTemplate, showcaseTemplate];
+// ===========================================================================
+// 4) Renk seçenekleri — ürün kodu başlığı, uyumlu modeller, ortam fotoğrafları
+//    ve alt sırada renk varyantları
+// ===========================================================================
+const SOCIAL = {
+  whatsapp: {
+    bg: '#25d366',
+    svg: '<path d="M12 3.2a8.8 8.8 0 0 0-7.6 13.2L3.2 20.8l4.5-1.2A8.8 8.8 0 1 0 12 3.2Z" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.1 7.9c.3-.2.7-.2.9.1l.9 1.6c.1.3.1.6-.1.8l-.6.6c.6 1.3 1.6 2.3 2.9 2.9l.6-.6c.2-.2.5-.3.8-.1l1.6.9c.3.2.4.6.1.9-.6.9-1.5 1.3-2.5 1-2.9-.8-5.1-3-5.9-5.9-.3-1 .1-1.9 1-2.5Z" fill="#fff"/>',
+  },
+  instagram: {
+    bg: 'linear-gradient(45deg, #f9b233 0%, #ee2a7b 50%, #6228d7 100%)',
+    svg: '<rect x="4" y="4" width="16" height="16" rx="5" fill="none" stroke="#fff" stroke-width="1.9"/><circle cx="12" cy="12" r="3.8" fill="none" stroke="#fff" stroke-width="1.9"/><circle cx="16.9" cy="7.1" r="1.1" fill="#fff"/>',
+  },
+  facebook: {
+    bg: '#1877f2',
+    svg: '<path d="M13.4 21v-7.2h2.4l.4-2.9h-2.8V9.1c0-.8.3-1.4 1.4-1.4h1.5V5.1c-.3 0-1.2-.1-2.2-.1-2.2 0-3.6 1.3-3.6 3.7v2.2H8v2.9h2.5V21h2.9Z" fill="#fff"/>',
+  },
+};
+function socialIcon(key) {
+  const s = SOCIAL[key];
+  const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96">${s.svg}</svg>`);
+  return `<span class="r-soc" style="background:${s.bg}"><img src="${src}" alt=""></span>`;
+}
+
+const variantsTemplate = {
+  id: 'renkler',
+  name: 'Renk Seçenekleri',
+  desc: 'Ürün kodu başlığı, uyumlu model listesi, ortam fotoğrafları ve renk varyantları. Kılıf / kapak tanıtımı için.',
+  sizeLabel: () => '1080 × otomatik',
+  fileBase: (v) => [v.code, v.title].map(trim).filter(Boolean).join(' ') || 'Renk Secenekleri',
+  fields: [
+    {
+      type: 'section', title: 'Başlık', open: true, fields: [
+        { key: 'code', type: 'text', label: 'Ürün kodu', max: 16, placeholder: 'RZ012' },
+        { key: 'title', type: 'text', label: 'Ürün adı', max: 40, placeholder: 'AG Diamond MagSafe Kapak' },
+        { key: 'accent', type: 'color', label: 'Tema rengi', presets: ['#f5c518', ...ACCENT_PRESETS] },
+        { key: 'logo', type: 'image', label: 'Logo' },
+        { key: 'brandName', type: 'text', label: 'Firma adı', max: 30, help: 'Logo yoksa sol üstte yazılır.' },
+      ],
+    },
+    {
+      type: 'section', title: 'Uyumlu modeller', open: true, fields: [
+        { key: 'modelTitle', type: 'text', label: 'Marka / başlık', max: 20, placeholder: 'iPhone' },
+        { key: 'models', type: 'textarea', label: 'Modeller', rows: 8, help: 'Her satıra bir model yazın.', countLines: true },
+      ],
+    },
+    {
+      type: 'section', title: 'Ortam fotoğrafları', open: true, fields: [
+        { key: 'photo1', type: 'image', label: 'Fotoğraf 1', catalog: true },
+        { key: 'photo2', type: 'image', label: 'Fotoğraf 2 (isteğe bağlı)', catalog: true, help: 'Fotoğraflar kutuyu dolduracak şekilde kırpılır.' },
+      ],
+    },
+    {
+      type: 'section', title: 'Renk varyantları', open: true, fields: [
+        {
+          key: 'variants', type: 'list', label: 'Renk', max: 6, catalog: true,
+          itemTitle: (it, i) => trim(it.label) || `Renk ${i + 1}`,
+          newItem: () => ({ image: '', label: '' }),
+          fromProduct: (p, imageRef) => ({ image: imageRef || '', label: trim(p.color) }),
+          fields: [
+            { key: 'image', type: 'image', label: 'Görsel', catalog: true, help: 'Arka planı şeffaf / beyaz ürün görseli en iyi sonucu verir.' },
+            { key: 'label', type: 'text', label: 'Renk adı (isteğe bağlı)', max: 18, placeholder: 'Siyah' },
+          ],
+        },
+      ],
+    },
+    {
+      type: 'section', title: 'Sosyal medya & alt bilgi', fields: [
+        { key: 'showWhatsapp', type: 'toggle', label: 'WhatsApp ikonu' },
+        { key: 'showInstagram', type: 'toggle', label: 'Instagram ikonu' },
+        { key: 'showFacebook', type: 'toggle', label: 'Facebook ikonu' },
+        { key: 'footer', type: 'text', label: 'Alt bant yazısı (isteğe bağlı)', max: 50, placeholder: 'WhatsApp +90 ...' },
+      ],
+    },
+  ],
+  defaults: () => ({
+    code: 'RZ012',
+    title: 'AG Diamond MagSafe Kapak',
+    accent: '#f5c518',
+    logo: DEFAULT_LOGO,
+    brandName: 'RuhaTech',
+    modelTitle: 'iPhone',
+    models: '13/14\n14 Pro Max\n15\n15 Pro\n15 Pro Max\n16\n16 Pro\n16 Pro Max\n17\n17 Pro\n17 Pro Max',
+    photo1: '',
+    photo2: '',
+    variants: ['Siyah', 'Gümüş', 'Altın', 'Turuncu', 'Titanyum'].map((label) => ({ image: '', label })),
+    showWhatsapp: true,
+    showInstagram: true,
+    showFacebook: true,
+    footer: DEFAULT_CONTACT,
+  }),
+  render(v, { img }) {
+    const acc = safeColor(v.accent, '#f5c518');
+    const models = lines(v.models);
+    // Liste kutuya sığsın: model sayısı arttıkça yazı küçülür.
+    const fs = Math.max(15, Math.min(30, Math.floor(340 / (Math.max(models.length, 1) * 1.28))));
+    const photos = [img(v.photo1), img(v.photo2)].filter(Boolean);
+    const variants = (v.variants || []).filter((it) => it.image || trim(it.label));
+    const anyLabel = variants.some((it) => trim(it.label));
+    const socials = ['whatsapp', 'instagram', 'facebook'].filter((k) => v['show' + k[0].toUpperCase() + k.slice(1)]);
+    const logo = img(v.logo);
+    const head = [trim(v.code), trim(v.title)].filter(Boolean).join(' ');
+    // Uzun başlık şeride sığsın (sosyal ikonlar varken yer daha dar).
+    const room = socials.length ? 26 : 34;
+    const titleFs = Math.max(22, Math.min(40, Math.floor(40 * room / Math.max(head.length, room))));
+    return `
+    <div class="ps-poster pst-renkler" style="${themeVars(acc)}">
+      <header class="r-head">
+        <span class="r-logo">${logo ? `<img src="${esc(logo)}" alt="">` : `<b>${esc(up(v.brandName || ''))}</b>`}</span>
+        <div class="r-bar">
+          <h1 class="r-title" style="font-size:${titleFs}px">${esc(up(head))}</h1>
+          ${socials.length ? `<span class="r-socials">${socials.map(socialIcon).join('')}</span>` : ''}
+        </div>
+      </header>
+      <section class="r-top${photos.length ? '' : ' no-photo'}">
+        ${models.length || trim(v.modelTitle) ? `
+        <div class="r-models">
+          ${trim(v.modelTitle) ? `<span class="r-models-tag">${esc(v.modelTitle)}</span>` : ''}
+          <div class="r-models-list" style="font-size:${fs}px">${models.map((m) => `<div>${esc(m)}</div>`).join('')}</div>
+        </div>` : ''}
+        ${photos.map((p) => `<div class="r-photo" style="background-image:url('${esc(p)}')"></div>`).join('')}
+        ${!photos.length ? `<div class="r-photo r-photo-empty">${noImage()}</div>` : ''}
+      </section>
+      ${variants.length ? `
+      <section class="r-variants n${variants.length}">
+        ${variants.map((it) => {
+          const src = img(it.image);
+          return `<div class="r-var">
+            <div class="r-var-img">${src ? `<img src="${esc(src)}" alt="">` : noImage()}</div>
+            <i class="r-var-floor"></i>
+            ${anyLabel ? `<span class="r-var-label">${esc(up(it.label || ''))}</span>` : ''}
+          </div>`;
+        }).join('')}
+      </section>` : ''}
+      <footer class="r-foot">${trim(v.footer) ? esc(v.footer) : ''}</footer>
+    </div>`;
+  },
+};
+
+export const TEMPLATES = [modelsTemplate, variantsTemplate, productTemplate, showcaseTemplate];
 export function getTemplate(id) { return TEMPLATES.find((t) => t.id === id) || null; }

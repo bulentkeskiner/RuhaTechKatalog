@@ -1,5 +1,6 @@
 import { escapeHtml, debounce, toast } from './utils.js';
 import { TEMPLATES, getTemplate, POSTER_W, lines } from './poster-templates.js';
+import { openCropper } from './poster-crop.js';
 
 // ---------------------------------------------------------------------------
 // Katalog Görseli: şablon seç → bilgileri doldur → canlı önizle → JPG oluştur.
@@ -23,6 +24,8 @@ const CHEVRON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" str
 const ICON_UP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 15 6-6 6 6"/></svg>';
 const ICON_DOWN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>';
 const ICON_X = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const ICON_CROP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>';
+const ICON_GRIP = '<svg width="12" height="16" viewBox="0 0 12 18" fill="currentColor"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="3" cy="15" r="1.6"/><circle cx="9" cy="15" r="1.6"/></svg>';
 const CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +73,9 @@ let readyPromise = null;
 const images = new Map();     // görsel id → blob URL
 const openKeys = new Set();   // açık bölüm / liste öğeleri (yeniden çizimde korunur)
 const closedKeys = new Set(); // varsayılanı açık olup kullanıcının kapattığı bölümler
+const imgMeta = new Map();    // kırpılmış görsel id → { orig: orijinal görsel id, crop }
+const bulkPaths = new Set();  // "Toplu düzenle" modundaki kutucuk alanları
+let chipDrag = null;          // kutucuk sürükleme durumu
 
 const ctx = { img: resolveImg };
 
@@ -100,6 +106,14 @@ async function loadState() {
       return v;
     });
     const keys = await idbKeys();
+    // Kırpılmış görsellerin orijinalleri de korunur (yeniden düzenlenebilsin).
+    await Promise.all(keys.filter((k) => String(k).startsWith('meta:')).map(async (k) => {
+      const id = String(k).slice(5);
+      if (!used.has(id)) { await idbDel(k); return; }
+      const meta = await idbGet(k);
+      if (meta) imgMeta.set(id, meta);
+    }));
+    for (const meta of imgMeta.values()) used.add(meta.orig);
     await Promise.all(keys.filter((k) => String(k).startsWith('img:')).map(async (k) => {
       const id = String(k).slice(4);
       if (!used.has(id)) { await idbDel(k); return; }
@@ -260,11 +274,14 @@ function fieldHTML(f, obj, prefix) {
           <span class="ps-img-thumb">${src ? `<img src="${escapeHtml(src)}" alt="">` : 'Yok'}</span>
           <span class="ps-img-actions">
             <label class="btn btn-sm">${src ? 'Değiştir' : 'Görsel seç'}<input type="file" accept="image/*" hidden data-img="${path}"></label>
+            ${src ? `<button type="button" class="btn btn-sm" data-img-edit="${path}">${ICON_CROP}Düzenle</button>` : ''}
             ${f.catalog ? `<button type="button" class="btn btn-sm" data-catalog-img="${path}">Katalogdan</button>` : ''}
             ${src ? `<button type="button" class="btn btn-sm pl-btn-ghost" data-img-clear="${path}">Kaldır</button>` : ''}
           </span>
         </div>${help(f)}</div>`;
     }
+    case 'tags':
+      return tagsHTML(f, path, val);
     case 'list': {
       const arr = Array.isArray(val) ? val : [];
       const full = f.max && arr.length >= f.max;
@@ -293,6 +310,134 @@ function fieldHTML(f, obj, prefix) {
     default:
       return '';
   }
+}
+
+// ---- Kutucuk (etiket) alanı: modeller / özellikler --------------------------
+// Değer, şablonların beklediği gibi satırlara bölünmüş düz metin olarak saklanır.
+function tagsHTML(f, path, val) {
+  const items = lines(val);
+  const id = domId(path);
+  const full = f.max && items.length >= f.max;
+  const countTxt = `${items.length}${f.max ? ' / ' + f.max : ''} adet`;
+  if (bulkPaths.has(path)) {
+    return `<div class="field ps-tags" data-tags="${path}">
+      <label for="${id}">${escapeHtml(f.label)}</label>
+      <textarea id="${id}" data-path="${path}" rows="${Math.min(14, Math.max(5, items.length + 1))}">${escapeHtml(val ?? '')}</textarea>
+      <div class="help-text ps-tags-foot">Her satıra bir tane. <span class="ps-lines" data-lines-for="${path}">${items.length} satır</span>
+        <button type="button" class="pl-linkbtn" data-tag-bulk="${path}">Kutucuk görünümü</button></div>
+    </div>`;
+  }
+  return `<div class="field ps-tags" data-tags="${path}">
+    <label for="${id}">${escapeHtml(f.label)}</label>
+    <div class="ps-chips" data-chips="${path}">
+      ${items.map((t, i) => `<span class="ps-chip" data-i="${i}">
+        <span class="ps-chip-h" title="Sürükleyerek sıralayın">${ICON_GRIP}</span>
+        <button type="button" class="ps-chip-t" data-chip-edit="${i}" data-chips-path="${path}" title="Düzenlemek için dokunun">${escapeHtml(t)}</button>
+        <button type="button" class="ps-chip-x" data-chip-del="${i}" data-chips-path="${path}" aria-label="${escapeHtml(t)} sil">${ICON_X}</button>
+      </span>`).join('') || '<span class="ps-chips-empty">Henüz eklenmedi.</span>'}
+    </div>
+    <div class="ps-tag-add">
+      <input id="${id}" type="text" data-tag-input="${path}" placeholder="${escapeHtml(f.placeholder || 'Yazın ve ekleyin')}" enterkeyhint="done" autocomplete="off"${full ? ' disabled' : ''}>
+      <button type="button" class="btn btn-primary" data-tag-add="${path}"${full ? ' disabled' : ''}>Ekle</button>
+    </div>
+    <div class="help-text ps-tags-foot"><span class="ps-lines">${countTxt}</span> · Sürükleyerek sıralayın, dokunarak düzenleyin.
+      <button type="button" class="pl-linkbtn" data-tag-bulk="${path}">Toplu düzenle</button></div>
+  </div>`;
+}
+
+function refreshTags(path, focusInput) {
+  const tpl = currentTpl();
+  const el = $('psForm').querySelector(`.ps-tags[data-tags="${path}"]`);
+  const f = fieldForPath(tpl, path);
+  if (!el || !f) return;
+  el.outerHTML = tagsHTML(f, path, getAt(valuesFor(tpl), path));
+  if (focusInput) $(domId(path))?.focus();
+}
+
+function setTags(path, items, focusInput) {
+  setAt(valuesFor(currentTpl()), path, items.join('\n'));
+  refreshTags(path, focusInput);
+  updateItemTitle(path);
+  changed();
+}
+
+function addTags(path, text) {
+  const tpl = currentTpl();
+  const f = fieldForPath(tpl, path);
+  const items = lines(getAt(valuesFor(tpl), path));
+  const add = String(text || '').split(/[\n,;]+/).map((t) => t.trim()).filter(Boolean);
+  if (!add.length) return;
+  const room = f.max ? f.max - items.length : Infinity;
+  if (add.length > room) toast(`En fazla ${f.max} adet eklenebilir.`, 'err');
+  setTags(path, [...items, ...add.slice(0, Math.max(0, room))], true);
+}
+
+/** Liste öğesinin başlığını (ör. "SAMSUNG · 6") yeniden çizmeden günceller. */
+function updateItemTitle(path) {
+  const tpl = currentTpl();
+  const v = valuesFor(tpl);
+  const m = path.match(/^([^.]+)\.(\d+)\./);
+  if (!m) return;
+  const f = findField(tpl.fields, m[1]);
+  const head = $('psForm').querySelector(`.ps-item[data-key="${m[1]}.${m[2]}"] .ps-item-title`);
+  if (f && head) head.textContent = f.itemTitle(v[m[1]][Number(m[2])], Number(m[2]));
+}
+
+function wireChips(form) {
+  form.addEventListener('keydown', (e) => {
+    const input = e.target.closest('[data-tag-input]');
+    if (!input || e.key !== 'Enter') return;
+    e.preventDefault();
+    addTags(input.dataset.tagInput, input.value);
+  });
+  form.addEventListener('paste', (e) => {
+    const input = e.target.closest('[data-tag-input]');
+    const text = e.clipboardData && e.clipboardData.getData('text');
+    if (!input || !text || !/[\n;]/.test(text)) return;
+    e.preventDefault();
+    addTags(input.dataset.tagInput, text);
+  });
+
+  // Tutamaktan sürükle-bırak (fare + dokunmatik), alt satıra kayan kutucuklarda da çalışır.
+  form.addEventListener('pointerdown', (e) => {
+    const handle = e.target.closest('.ps-chip-h');
+    if (!handle || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    const chip = handle.closest('.ps-chip');
+    const list = chip.parentElement;
+    chipDrag = { chip, list, pointerId: e.pointerId };
+    chip.classList.add('dragging');
+    list.setPointerCapture(e.pointerId);
+  });
+  form.addEventListener('pointermove', (e) => {
+    if (!chipDrag || e.pointerId !== chipDrag.pointerId) return;
+    const { chip, list } = chipDrag;
+    const target = [...list.children].find((el) => {
+      if (el === chip) return false;
+      const r = el.getBoundingClientRect();
+      return e.clientX >= r.left - 3 && e.clientX <= r.right + 3 && e.clientY >= r.top - 3 && e.clientY <= r.bottom + 3;
+    });
+    if (target) {
+      const r = target.getBoundingClientRect();
+      const before = e.clientX < r.left + r.width / 2;
+      const ref = before ? target : target.nextElementSibling;
+      if (ref !== chip && chip.nextElementSibling !== ref) list.insertBefore(chip, ref);
+    }
+    if (e.clientY < 70) window.scrollBy(0, -12);
+    else if (e.clientY > window.innerHeight - 110) window.scrollBy(0, 12);
+  });
+  const end = (e) => {
+    if (!chipDrag || e.pointerId !== chipDrag.pointerId) return;
+    const { chip, list } = chipDrag;
+    chipDrag = null;
+    chip.classList.remove('dragging');
+    const path = list.dataset.chips;
+    const items = lines(getAt(valuesFor(currentTpl()), path));
+    const order = [...list.querySelectorAll('.ps-chip')].map((el) => items[Number(el.dataset.i)]);
+    setTags(path, order);
+  };
+  form.addEventListener('pointerup', end);
+  form.addEventListener('pointercancel', end);
 }
 
 function renderForm() {
@@ -325,12 +470,7 @@ function onInput(e) {
   const counter = $('psForm').querySelector(`[data-lines-for="${path}"]`);
   if (counter) counter.textContent = `${lines(value).length} satır`;
   // Liste öğesinin başlığını canlı güncelle (yeniden çizmeden, odak kaybolmasın).
-  const m = path.match(/^([^.]+)\.(\d+)\./);
-  if (m) {
-    const f = findField(tpl.fields, m[1]);
-    const head = $('psForm').querySelector(`.ps-item[data-key="${m[1]}.${m[2]}"] .ps-item-title`);
-    if (f && head) head.textContent = f.itemTitle(v[m[1]][Number(m[2])], Number(m[2]));
-  }
+  updateItemTitle(path);
   changed();
 }
 
@@ -367,6 +507,38 @@ async function onFormClick(e) {
     if (input) input.value = t.dataset.color;
     t.parentElement.querySelectorAll('.ps-sw').forEach((s) => s.classList.toggle('on', s === t));
     changed();
+    return;
+  }
+  if (t.dataset.tagAdd) {
+    const input = $(domId(t.dataset.tagAdd));
+    addTags(t.dataset.tagAdd, input ? input.value : '');
+    return;
+  }
+  if (t.dataset.tagBulk) {
+    const p = t.dataset.tagBulk;
+    if (bulkPaths.has(p)) bulkPaths.delete(p); else bulkPaths.add(p);
+    refreshTags(p, true);
+    return;
+  }
+  if (t.dataset.chipDel !== undefined) {
+    const p = t.dataset.chipsPath;
+    const items = lines(getAt(v, p));
+    items.splice(Number(t.dataset.chipDel), 1);
+    setTags(p, items);
+    return;
+  }
+  if (t.dataset.chipEdit !== undefined) {
+    const p = t.dataset.chipsPath;
+    const items = lines(getAt(v, p));
+    const i = Number(t.dataset.chipEdit);
+    const next = prompt('Düzenleyin (boş bırakırsanız silinir):', items[i]);
+    if (next === null) return;
+    if (next.trim()) items[i] = next.trim(); else items.splice(i, 1);
+    setTags(p, items);
+    return;
+  }
+  if (t.dataset.imgEdit) {
+    await editImage(t.dataset.imgEdit, t);
     return;
   }
   if (t.dataset.imgClear) {
@@ -452,6 +624,45 @@ async function catalogImage(p) {
     console.warn(err);
     toast(`"${p.title}" görseli alınamadı.`, 'err');
     return '';
+  }
+}
+
+/** Görseli kırpma/yakınlaştırma düzenleyicisinde açar; sonucu yeni görsel olarak kaydeder. */
+async function editImage(path, btn) {
+  const tpl = currentTpl();
+  const v = valuesFor(tpl);
+  const f = fieldForPath(tpl, path);
+  const ref = getAt(v, path);
+  if (!ref) return;
+  try {
+    let origId;
+    let crop = null;
+    if (ref.startsWith('@')) {
+      const id = ref.slice(1);
+      const meta = imgMeta.get(id);
+      origId = meta && images.has(meta.orig) ? meta.orig : id;
+      crop = meta && images.has(meta.orig) ? meta.crop : null;
+    } else {
+      // Varsayılan logo gibi dosya yolları: önce kendi kopyamızı oluştur.
+      let newRef = '';
+      await withBusy(btn, async () => { newRef = await imageFromUrl(ref); });
+      origId = newRef.slice(1);
+    }
+    const blob = await idbGet('img:' + origId).catch(() => null);
+    const alpha = blob ? /png|webp|gif/i.test(blob.type) : true;
+    const aspects = typeof f?.aspects === 'function' ? f.aspects(v) : (f?.aspects || []);
+    const out = await openCropper({ url: images.get(origId), alpha, aspects, crop });
+    if (!out) return;
+    const newRef = await storeImage(out.blob);
+    const meta = { orig: origId, crop: out.crop };
+    imgMeta.set(newRef.slice(1), meta);
+    idbSet('meta:' + newRef.slice(1), meta).catch((err) => console.warn(err));
+    setAt(v, path, newRef);
+    renderForm();
+    changed();
+  } catch (err) {
+    console.error(err);
+    toast('Görsel düzenlenemedi: ' + (err.message || err), 'err');
   }
 }
 
@@ -773,6 +984,7 @@ export function initPoster() {
     else onInput(e);
   });
   form.addEventListener('click', onFormClick);
+  wireChips(form);
   // Açık/kapalı bölümleri hatırla (form yeniden çizildiğinde korunur).
   form.addEventListener('toggle', (e) => {
     const d = e.target;

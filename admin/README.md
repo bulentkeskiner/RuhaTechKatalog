@@ -134,3 +134,5 @@ Hazır şablonlar: **Model Listesi** (ürün tanıtımı + markalara göre uyuml
 
 - Girilen bilgiler ve yüklenen görseller yalnızca o tarayıcıda (IndexedDB) saklanır; Firebase'e yazılmaz.
 - Yeni şablon eklemek: `js/poster-templates.js` içindeki `TEMPLATES` dizisine alan şeması + `render()` içeren bir nesne, `css/poster.css`'e `.pst-<id>` stilleri. Form, şemadan otomatik oluşur.
+- Model / özellik listeleri kutucuk şeklindedir: yazıp **Ekle**, × ile sil, tutamaktan sürükleyerek sırala, dokunarak düzenle. Uzun listeler için **Toplu düzenle** (her satıra bir tane).
+- Her görselde **Düzenle**: kırpma, yakınlaştırma/uzaklaştırma ve konumlama (sürükle, iki parmak, kaydırıcı). Orijinal saklanır; tekrar düzenlerken son ayardan devam edilir. Kod: `js/poster-crop.js`.

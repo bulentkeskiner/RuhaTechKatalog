@@ -507,6 +507,36 @@
   </div>
 </div>
 
+<!-- ================= KATALOG GÖRSELİ: GÖRSEL DÜZENLE ================= -->
+<div class="ps-crop" id="psCrop" role="dialog" aria-modal="true" aria-labelledby="psCropTitle">
+  <div class="ps-crop-head">
+    <button type="button" class="btn btn-sm ps-crop-ghost" id="psCropCancel">Vazgeç</button>
+    <strong id="psCropTitle">Görseli düzenle</strong>
+    <button type="button" class="btn btn-sm btn-primary" id="psCropOk">Uygula</button>
+  </div>
+  <div class="ps-crop-stage" id="psCropStage">
+    <img id="psCropImg" alt="" draggable="false">
+    <div class="ps-crop-frame" id="psCropFrame"><i></i><i></i></div>
+  </div>
+  <div class="ps-crop-tools">
+    <div class="ps-crop-zoom">
+      <button type="button" class="ps-crop-zbtn" id="psZoomOut" aria-label="Uzaklaştır">−</button>
+      <input type="range" id="psZoom" min="0" max="1000" step="1" aria-label="Yakınlaştırma">
+      <button type="button" class="ps-crop-zbtn" id="psZoomIn" aria-label="Yakınlaştır">+</button>
+      <span class="ps-crop-zval" id="psZoomVal"></span>
+    </div>
+    <div class="ps-crop-row">
+      <span class="ps-crop-lbl">Oran</span>
+      <div class="ps-crop-aspects" id="psAspects"></div>
+    </div>
+    <div class="ps-crop-row">
+      <button type="button" class="btn btn-sm ps-crop-ghost" id="psCropFill">Kutuyu doldur</button>
+      <button type="button" class="btn btn-sm ps-crop-ghost" id="psCropFit">Tamamı görünsün</button>
+    </div>
+    <div class="ps-crop-hint">Sürükleyerek konumlayın · iki parmakla ya da kaydırıcıyla yakınlaştırın</div>
+  </div>
+</div>
+
 <div class="toast-stack" id="toastStack"></div>
 
 <script type="module" src="js/dashboard.js"></script>

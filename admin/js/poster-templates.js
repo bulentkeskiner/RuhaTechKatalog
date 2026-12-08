@@ -174,7 +174,7 @@ const modelsTemplate = {
           newItem: () => ({ name: '', color: '#111111', logo: '', models: '' }),
           fields: [
             { key: 'name', type: 'text', label: 'Marka adı', max: 24, placeholder: 'Samsung' },
-            { key: 'models', type: 'textarea', label: 'Modeller', rows: 7, help: 'Her satıra bir model yazın.', countLines: true },
+            { key: 'models', type: 'tags', label: 'Modeller', placeholder: 'Model yazıp Ekle’ye basın' },
             { key: 'color', type: 'color', label: 'Marka rengi', presets: BRAND_PRESETS },
             { key: 'logo', type: 'image', label: 'Marka logosu (isteğe bağlı)', help: 'Yüklerseniz marka adı yerine logo görünür.' },
           ],
@@ -317,7 +317,7 @@ const productTemplate = {
         { key: 'eyebrow', type: 'text', label: 'Kategori / üst yazı', max: 40 },
         { key: 'title', type: 'text', label: 'Ürün adı', max: 48 },
         { key: 'subtitle', type: 'text', label: 'Kısa açıklama', max: 70 },
-        { key: 'features', type: 'textarea', label: 'Özellikler', rows: 4, help: 'Her satıra bir özellik (en fazla 6).', countLines: true },
+        { key: 'features', type: 'tags', label: 'Özellikler', max: 6, placeholder: 'Özellik yazın' },
       ],
     },
     {
@@ -536,6 +536,14 @@ function socialIcon(key) {
   return `<span class="r-soc" style="background:${s.bg}"><img src="${src}" alt=""></span>`;
 }
 
+// Fotoğraf kutusunun en/boy oranı (2 fotoğrafta ~381×440, tek fotoğrafta ~778×440).
+// Varsayılan oran, o an kaç fotoğraf olduğuna göre seçilir.
+const PHOTO_ASPECTS = (v) => {
+  const two = ['0.866', 'Kutu · 2 fotoğraf'];
+  const one = ['1.768', 'Kutu · tek fotoğraf'];
+  return v.photo1 && v.photo2 ? [two, one] : [one, two];
+};
+
 const variantsTemplate = {
   id: 'renkler',
   name: 'Renk Seçenekleri',
@@ -555,13 +563,13 @@ const variantsTemplate = {
     {
       type: 'section', title: 'Uyumlu modeller', open: true, fields: [
         { key: 'modelTitle', type: 'text', label: 'Marka / başlık', max: 20, placeholder: 'iPhone' },
-        { key: 'models', type: 'textarea', label: 'Modeller', rows: 8, help: 'Her satıra bir model yazın.', countLines: true },
+        { key: 'models', type: 'tags', label: 'Modeller', placeholder: 'Model yazıp Ekle’ye basın' },
       ],
     },
     {
       type: 'section', title: 'Ortam fotoğrafları', open: true, fields: [
-        { key: 'photo1', type: 'image', label: 'Fotoğraf 1', catalog: true },
-        { key: 'photo2', type: 'image', label: 'Fotoğraf 2 (isteğe bağlı)', catalog: true, help: 'Fotoğraflar kutuyu dolduracak şekilde kırpılır.' },
+        { key: 'photo1', type: 'image', label: 'Fotoğraf 1', catalog: true, aspects: PHOTO_ASPECTS },
+        { key: 'photo2', type: 'image', label: 'Fotoğraf 2 (isteğe bağlı)', catalog: true, aspects: PHOTO_ASPECTS, help: '"Düzenle" ile görünecek alanı seçin; kırpılmayan fotoğraflar kutuyu dolduracak şekilde ortadan kesilir.' },
       ],
     },
     {

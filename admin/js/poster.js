@@ -77,7 +77,9 @@ const imgMeta = new Map();    // kırpılmış görsel id → { orig: orijinal g
 const bulkPaths = new Set();  // "Toplu düzenle" modundaki kutucuk alanları
 let chipDrag = null;          // kutucuk sürükleme durumu
 
-const ctx = { img: resolveImg };
+// preview: önizleme/küçük resimde boş alanlara soluk ipucu çizilir; indirilen görsele girmez.
+const ctx = { img: resolveImg, preview: true };
+const exportCtx = { img: resolveImg, preview: false };
 
 function resolveImg(v) {
   if (!v) return '';
@@ -96,7 +98,10 @@ async function loadState() {
     const saved = await idbGet('state');
     if (saved && saved.values) {
       for (const tpl of TEMPLATES) {
-        if (saved.values[tpl.id]) values[tpl.id] = { ...tpl.defaults(), ...saved.values[tpl.id] };
+        if (saved.values[tpl.id]) {
+          values[tpl.id] = { ...tpl.defaults(), ...saved.values[tpl.id] };
+          if (tpl.migrate) tpl.migrate(values[tpl.id]);
+        }
       }
     }
     // Kayıtlı değerlerin kullandığı görselleri yükle, kullanılmayanları sil.
@@ -228,6 +233,14 @@ function attrs(f) {
   ].join(' ');
 }
 const help = (f, extra = '') => (f.help || extra ? `<div class="help-text">${escapeHtml(f.help || '')}${extra}</div>` : '');
+/** "12/40" karakter sayacı: sınırı olan metin alanlarının etiket satırında. */
+const charCount = (f, path, val) => (f.max ? `<span class="ps-count${String(val ?? '').length >= f.max ? ' full' : ''}" data-count-for="${path}">${String(val ?? '').length}/${f.max}</span>` : '');
+const labelWithCount = (f, id, path, val) => `<div class="ps-label-row"><label for="${id}">${escapeHtml(f.label)}</label>${charCount(f, path, val)}</div>`;
+/** Etiket (kutucuk) öğesini tek satıra ve karakter sınırına indirger. */
+const clipTag = (f, t) => {
+  const s = String(t || '').replace(/\s+/g, ' ').trim();
+  return f && f.itemMax ? s.slice(0, f.itemMax).trim() : s;
+};
 
 function fieldHTML(f, obj, prefix) {
   if (f.type === 'section') {
@@ -252,10 +265,10 @@ function fieldHTML(f, obj, prefix) {
 
   switch (f.type) {
     case 'text':
-      return `<div class="field">${label}<input id="${id}" type="text" data-path="${path}" value="${escapeHtml(val ?? '')}" ${attrs(f)}>${help(f)}</div>`;
+      return `<div class="field">${labelWithCount(f, id, path, val)}<input id="${id}" type="text" data-path="${path}" value="${escapeHtml(val ?? '')}" ${attrs(f)}>${help(f)}</div>`;
     case 'textarea': {
       const count = f.countLines ? ` <span class="ps-lines" data-lines-for="${path}">${lines(val).length} satır</span>` : '';
-      return `<div class="field">${label}<textarea id="${id}" data-path="${path}" rows="${f.rows || 3}" ${attrs(f)}>${escapeHtml(val ?? '')}</textarea>${help(f, count)}</div>`;
+      return `<div class="field">${labelWithCount(f, id, path, val)}<textarea id="${id}" data-path="${path}" rows="${f.rows || 3}" ${attrs(f)}>${escapeHtml(val ?? '')}</textarea>${help(f, count)}</div>`;
     }
     case 'select':
       return `<div class="field">${label}<select id="${id}" data-path="${path}">${f.options.map(([v, l]) => `<option value="${escapeHtml(v)}"${String(val) === v ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>${help(f)}</div>`;
@@ -323,7 +336,7 @@ function tagsHTML(f, path, val) {
     return `<div class="field ps-tags" data-tags="${path}">
       <label for="${id}">${escapeHtml(f.label)}</label>
       <textarea id="${id}" data-path="${path}" rows="${Math.min(14, Math.max(5, items.length + 1))}">${escapeHtml(val ?? '')}</textarea>
-      <div class="help-text ps-tags-foot">Her satıra bir tane. <span class="ps-lines" data-lines-for="${path}">${items.length} satır</span>
+      <div class="help-text ps-tags-foot">Her satıra bir tane${f.max ? `, en fazla ${f.max} satır` : ''}${f.itemMax ? `, satır başına ${f.itemMax} karakter` : ''}. <span class="ps-lines" data-lines-for="${path}">${items.length} satır</span>
         <button type="button" class="pl-linkbtn" data-tag-bulk="${path}">Kutucuk görünümü</button></div>
     </div>`;
   }
@@ -337,10 +350,10 @@ function tagsHTML(f, path, val) {
       </span>`).join('') || '<span class="ps-chips-empty">Henüz eklenmedi.</span>'}
     </div>
     <div class="ps-tag-add">
-      <input id="${id}" type="text" data-tag-input="${path}" placeholder="${escapeHtml(f.placeholder || 'Yazın ve ekleyin')}" enterkeyhint="done" autocomplete="off"${full ? ' disabled' : ''}>
+      <input id="${id}" type="text" data-tag-input="${path}"${f.itemMax ? ` maxlength="${f.itemMax}"` : ''} placeholder="${escapeHtml(f.placeholder || 'Yazın ve ekleyin')}" enterkeyhint="done" autocomplete="off"${full ? ' disabled' : ''}>
       <button type="button" class="btn btn-primary" data-tag-add="${path}"${full ? ' disabled' : ''}>Ekle</button>
     </div>
-    <div class="help-text ps-tags-foot"><span class="ps-lines">${countTxt}</span> · Sürükleyerek sıralayın, dokunarak düzenleyin.
+    <div class="help-text ps-tags-foot"><span class="ps-lines">${countTxt}</span>${f.itemMax ? ` · en fazla ${f.itemMax} karakter` : ''} · Sürükleyerek sıralayın, dokunarak düzenleyin.
       <button type="button" class="pl-linkbtn" data-tag-bulk="${path}">Toplu düzenle</button></div>
   </div>`;
 }
@@ -365,7 +378,7 @@ function addTags(path, text) {
   const tpl = currentTpl();
   const f = fieldForPath(tpl, path);
   const items = lines(getAt(valuesFor(tpl), path));
-  const add = String(text || '').split(/[\n,;]+/).map((t) => t.trim()).filter(Boolean);
+  const add = String(text || '').split(/[\n,;]+/).map((t) => clipTag(f, t)).filter(Boolean);
   if (!add.length) return;
   const room = f.max ? f.max - items.length : Infinity;
   if (add.length > room) toast(`En fazla ${f.max} adet eklenebilir.`, 'err');
@@ -393,7 +406,7 @@ function wireChips(form) {
   form.addEventListener('paste', (e) => {
     const input = e.target.closest('[data-tag-input]');
     const text = e.clipboardData && e.clipboardData.getData('text');
-    if (!input || !text || !/[\n;]/.test(text)) return;
+    if (!input || !text || !/[\n,;]/.test(text)) return; // liste yapıştırma: kutucuklara böl
     e.preventDefault();
     addTags(input.dataset.tagInput, text);
   });
@@ -460,7 +473,29 @@ function onInput(e) {
   if (!path) return;
   const tpl = currentTpl();
   const v = valuesFor(tpl);
-  const value = el.type === 'checkbox' ? el.checked : el.value;
+  let value = el.type === 'checkbox' ? el.checked : el.value;
+  const f = fieldForPath(tpl, path);
+  if (f && f.type === 'tags' && el.tagName === 'TEXTAREA') {
+    // Toplu düzenleme: satır sayısı ve satır uzunluğu sınırı.
+    let rows = value.split('\n');
+    if (f.itemMax) rows = rows.map((r) => (r.length > f.itemMax ? r.slice(0, f.itemMax) : r));
+    if (f.max && rows.filter((r) => r.trim()).length > f.max) {
+      let n = 0;
+      rows = rows.filter((r) => !r.trim() || ++n <= f.max);
+      toast(`En fazla ${f.max} satır girilebilir.`, 'err');
+    }
+    const clean = rows.join('\n');
+    if (clean !== value) {
+      const pos = Math.min(el.selectionStart, clean.length);
+      el.value = value = clean;
+      el.setSelectionRange(pos, pos);
+    }
+  }
+  const cc = $('psForm').querySelector(`[data-count-for="${path}"]`);
+  if (cc && f) {
+    cc.textContent = `${String(value).length}/${f.max}`;
+    cc.classList.toggle('full', String(value).length >= f.max);
+  }
   if (getAt(v, path) === value) return;
   setAt(v, path, value);
 
@@ -533,7 +568,10 @@ async function onFormClick(e) {
     const i = Number(t.dataset.chipEdit);
     const next = prompt('Düzenleyin (boş bırakırsanız silinir):', items[i]);
     if (next === null) return;
-    if (next.trim()) items[i] = next.trim(); else items.splice(i, 1);
+    const f = fieldForPath(currentTpl(), p);
+    const clean = clipTag(f, next);
+    if (f && f.itemMax && next.trim().length > f.itemMax) toast(`En fazla ${f.itemMax} karakter; kısaltıldı.`);
+    if (clean) items[i] = clean; else items.splice(i, 1);
     setTags(p, items);
     return;
   }
@@ -892,7 +930,7 @@ async function exportImage() {
     host = document.createElement('div');
     host.className = 'ps-offscreen';
     host.setAttribute('aria-hidden', 'true');
-    host.innerHTML = tpl.render(valuesFor(tpl), ctx);
+    host.innerHTML = tpl.render(valuesFor(tpl), exportCtx);
     document.body.appendChild(host);
     const node = host.firstElementChild;
     await waitImages(node);

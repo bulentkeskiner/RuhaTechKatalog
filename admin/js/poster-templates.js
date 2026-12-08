@@ -157,7 +157,7 @@ const modelsTemplate = {
         {
           key: 'features', type: 'list', label: 'Özellik', max: 4,
           itemTitle: (f, i) => trim(f.title) || `Özellik ${i + 1}`,
-          newItem: () => ({ icon: 'check', title: '', sub: '' }),
+          newItem: (i) => ({ icon: 'check', title: `Özellik ${i + 1}`, sub: 'Kısa açıklama' }),
           fields: [
             { key: 'icon', type: 'select', label: 'İkon', options: ICON_OPTIONS },
             { key: 'title', type: 'text', label: 'Başlık', max: 26 },
@@ -171,10 +171,10 @@ const modelsTemplate = {
         {
           key: 'groups', type: 'list', label: 'Marka', max: 9,
           itemTitle: (g, i) => `${trim(g.name) || `Marka ${i + 1}`} · ${lines(g.models).length}`,
-          newItem: () => ({ name: '', color: '#111111', logo: '', models: '' }),
+          newItem: (i) => ({ name: `Marka ${i + 1}`, color: '#111111', logo: '', models: 'Model 1\nModel 2' }),
           fields: [
             { key: 'name', type: 'text', label: 'Marka adı', max: 24, placeholder: 'Samsung' },
-            { key: 'models', type: 'tags', label: 'Modeller', placeholder: 'Model yazıp Ekle’ye basın' },
+            { key: 'models', type: 'tags', label: 'Modeller', max: 40, itemMax: 28, placeholder: 'Model yazıp Ekle’ye basın' },
             { key: 'color', type: 'color', label: 'Marka rengi', presets: BRAND_PRESETS },
             { key: 'logo', type: 'image', label: 'Marka logosu (isteğe bağlı)', help: 'Yüklerseniz marka adı yerine logo görünür.' },
           ],
@@ -317,7 +317,7 @@ const productTemplate = {
         { key: 'eyebrow', type: 'text', label: 'Kategori / üst yazı', max: 40 },
         { key: 'title', type: 'text', label: 'Ürün adı', max: 48 },
         { key: 'subtitle', type: 'text', label: 'Kısa açıklama', max: 70 },
-        { key: 'features', type: 'tags', label: 'Özellikler', max: 6, placeholder: 'Özellik yazın' },
+        { key: 'features', type: 'tags', label: 'Özellikler', max: 6, itemMax: 40, placeholder: 'Özellik yazın' },
       ],
     },
     {
@@ -429,7 +429,7 @@ const showcaseTemplate = {
         {
           key: 'items', type: 'list', label: 'Ürün', max: 12, catalog: true,
           itemTitle: (it, i) => trim(it.title) || `Ürün ${i + 1}`,
-          newItem: () => ({ image: '', title: '', code: '', price: '' }),
+          newItem: (i) => ({ image: '', title: `Ürün ${i + 1}`, code: `KOD-${String(i + 1).padStart(2, '0')}`, price: '9.90' }),
           fromProduct: (p, imageRef) => {
             const n = parsePriceNumber(p.price);
             return { image: imageRef || '', title: trim(p.title), code: trim(p.id), price: n && n > 0 ? n.toFixed(2) : '' };
@@ -536,52 +536,131 @@ function socialIcon(key) {
   return `<span class="r-soc" style="background:${s.bg}"><img src="${src}" alt=""></span>`;
 }
 
-// Fotoğraf kutusunun en/boy oranı (2 fotoğrafta ~381×440, tek fotoğrafta ~778×440).
-// Varsayılan oran, o an kaç fotoğraf olduğuna göre seçilir.
-const PHOTO_ASPECTS = (v) => {
-  const two = ['0.866', 'Kutu · 2 fotoğraf'];
-  const one = ['1.768', 'Kutu · tek fotoğraf'];
-  return v.photo1 && v.photo2 ? [two, one] : [one, two];
+// ---- Yerleşim ---------------------------------------------------------------
+// Marka kartları solda yan yana; ortam fotoğrafları sağda kalan alana sığdığı
+// kadar yerleşir (geniş alanda yan yana, dar alanda üst üste). Sağda yer
+// kalmazsa (çok marka) fotoğraflar kartların altına iner. Kartlar sabit
+// yükseklikte değildir: model eklendikçe aşağı doğru uzar, satır yüksekliği de
+// en uzun karta göre büyür.
+const R = {
+  inner: 1044,      // 1080 - 2×18 kenar boşluğu
+  gap: 16,
+  card: 248,        // tek sütun model kartı (4 kart yan yana sığar)
+  card2: 470,       // çok modelli marka: 2 sütunlu kart
+  twoColAt: 17,     // bu sayıdan itibaren kart 2 sütun olur
+  photoMin: 230,    // sağda fotoğraf için gereken en az genişlik
+  pairMin: 500,     // iki fotoğraf yan yana için en az genişlik
+  rowMin: 440,
+  line: 31,         // 24px yazı × 1.28 satır aralığı
+  cardChrome: 100,  // başlık etiketi + iç boşluklar
 };
+const MODEL_LIMIT = 40;
+const MODEL_CHARS = 28;
+
+function renkBrands(v) {
+  return (v.brands || []).map((b) => {
+    const models = lines(b.models);
+    const two = models.length >= R.twoColAt;
+    return { name: trim(b.name), models, w: two ? R.card2 : R.card, ic: two ? 2 : 1 };
+  });
+}
+
+/** Yerleşimi hem çizim hem de kırpma oranı için tek yerden hesaplar. */
+function renkLayout(v, withPlaceholder = false) {
+  const cards = renkBrands(v);
+  const photoCount = [v.photo1, v.photo2].filter(Boolean).length;
+  const slots = photoCount || (withPlaceholder ? 1 : 0);
+  const brandsW = cards.reduce((s, c) => s + c.w, 0) + R.gap * Math.max(0, cards.length - 1);
+  const photoW = R.inner - brandsW - R.gap;
+  const side = slots > 0 && cards.length > 0 && photoW >= R.photoMin;
+  const cardH = (c) => R.cardChrome + Math.max(1, Math.ceil(c.models.length / c.ic)) * R.line;
+  const rowH = Math.max(R.rowMin, ...cards.map(cardH));
+  let box;
+  if (side) {
+    const pair = slots === 2 && photoW >= R.pairMin;
+    const stack = slots === 2 && !pair;
+    box = {
+      pair, stack,
+      w: pair ? (photoW - R.gap) / 2 : photoW,
+      h: stack ? (rowH - R.gap) / 2 : rowH,
+    };
+  } else {
+    box = { pair: slots === 2, stack: false, w: slots === 2 ? (R.inner - R.gap) / 2 : R.inner, h: R.rowMin };
+  }
+  return { cards, photoCount, side, photoW, rowH, box };
+}
+
+// Kırpma düzenleyicisinde ilk seçenek: fotoğraf kutusunun o anki en/boy oranı.
+const PHOTO_ASPECTS = (v) => {
+  const { box } = renkLayout(v, true);
+  const r = (box.w / box.h).toFixed(3);
+  return [[r, `Kutuya uygun (${Math.round(box.w)}×${Math.round(box.h)})`]];
+};
+
+function isBlankRenk(v) {
+  return !trim(v.code) && !trim(v.title) && !(v.variants || []).length
+    && (v.brands || []).every((b) => !lines(b.models).length);
+}
 
 const variantsTemplate = {
   id: 'renkler',
   name: 'Renk Seçenekleri',
-  desc: 'Ürün kodu başlığı, uyumlu model listesi, ortam fotoğrafları ve renk varyantları. Kılıf / kapak tanıtımı için.',
+  desc: 'Ürün kodu başlığı, markalara göre uyumlu modeller, ortam fotoğrafları ve renk varyantları. Kılıf / kapak tanıtımı için.',
   sizeLabel: () => '1080 × otomatik',
   fileBase: (v) => [v.code, v.title].map(trim).filter(Boolean).join(' ') || 'Renk Secenekleri',
+  migrate(v) {
+    // Eski kayıt (tek marka: modelTitle + models) → marka listesi
+    if ('models' in v || 'modelTitle' in v) {
+      if (trim(v.modelTitle) || lines(v.models).length) v.brands = [{ name: trim(v.modelTitle), models: v.models || '' }];
+      delete v.models;
+      delete v.modelTitle;
+    }
+    if (!Array.isArray(v.brands)) v.brands = [];
+    // Önceki sürümde boş gelen şablon hiç doldurulmadıysa örnek değerlerle aç.
+    if (isBlankRenk(v)) {
+      const d = this.defaults();
+      for (const k of ['code', 'title', 'brands', 'variants']) v[k] = d[k];
+    }
+  },
   fields: [
     {
       type: 'section', title: 'Başlık', open: true, fields: [
-        { key: 'code', type: 'text', label: 'Ürün kodu', max: 16, placeholder: 'RZ012' },
-        { key: 'title', type: 'text', label: 'Ürün adı', max: 40, placeholder: 'AG Diamond MagSafe Kapak' },
+        { key: 'code', type: 'text', label: 'Ürün kodu', max: 12, placeholder: 'RZ012' },
+        { key: 'title', type: 'text', label: 'Ürün adı', max: 36, placeholder: 'AG Diamond MagSafe Kapak' },
         { key: 'accent', type: 'color', label: 'Tema rengi', presets: ['#f5c518', ...ACCENT_PRESETS] },
         { key: 'logo', type: 'image', label: 'Logo' },
-        { key: 'brandName', type: 'text', label: 'Firma adı', max: 30, help: 'Logo yoksa sol üstte yazılır.' },
+        { key: 'brandName', type: 'text', label: 'Firma adı', max: 24, help: 'Logo yoksa sol üstte yazılır.' },
       ],
     },
     {
-      type: 'section', title: 'Uyumlu modeller', open: true, fields: [
-        { key: 'modelTitle', type: 'text', label: 'Marka / başlık', max: 20, placeholder: 'iPhone' },
-        { key: 'models', type: 'tags', label: 'Modeller', placeholder: 'Model yazıp Ekle’ye basın' },
+      type: 'section', title: 'Markalar & modeller', open: true, fields: [
+        {
+          key: 'brands', type: 'list', label: 'Marka', max: 6,
+          itemTitle: (b, i) => `${trim(b.name) || `Marka ${i + 1}`} · ${lines(b.models).length} model`,
+          newItem: (i) => ({ name: `Marka ${i + 1}`, models: 'Model 1\nModel 2\nModel 3' }),
+          fields: [
+            { key: 'name', type: 'text', label: 'Marka adı', max: 16, placeholder: 'iPhone, Samsung, Redmi…' },
+            { key: 'models', type: 'tags', label: 'Modeller', max: MODEL_LIMIT, itemMax: MODEL_CHARS, placeholder: 'Model yazıp Ekle’ye basın' },
+          ],
+        },
       ],
     },
     {
       type: 'section', title: 'Ortam fotoğrafları', open: true, fields: [
         { key: 'photo1', type: 'image', label: 'Fotoğraf 1', catalog: true, aspects: PHOTO_ASPECTS },
-        { key: 'photo2', type: 'image', label: 'Fotoğraf 2 (isteğe bağlı)', catalog: true, aspects: PHOTO_ASPECTS, help: '"Düzenle" ile görünecek alanı seçin; kırpılmayan fotoğraflar kutuyu dolduracak şekilde ortadan kesilir.' },
+        { key: 'photo2', type: 'image', label: 'Fotoğraf 2 (isteğe bağlı)', catalog: true, aspects: PHOTO_ASPECTS, help: 'Fotoğraflar marka kartlarının sağında, kalan alana sığdığı kadar yer alır. "Düzenle" ile görünecek alanı seçin.' },
       ],
     },
     {
       type: 'section', title: 'Renk varyantları', open: true, fields: [
         {
-          key: 'variants', type: 'list', label: 'Renk', max: 6, catalog: true,
+          key: 'variants', type: 'list', label: 'Renk', max: 8, catalog: true,
           itemTitle: (it, i) => trim(it.label) || `Renk ${i + 1}`,
-          newItem: () => ({ image: '', label: '' }),
+          newItem: (i) => ({ image: '', label: `Renk ${i + 1}` }),
           fromProduct: (p, imageRef) => ({ image: imageRef || '', label: trim(p.color) }),
           fields: [
             { key: 'image', type: 'image', label: 'Görsel', catalog: true, help: 'Arka planı şeffaf / beyaz ürün görseli en iyi sonucu verir.' },
-            { key: 'label', type: 'text', label: 'Renk adı (isteğe bağlı)', max: 18, placeholder: 'Siyah' },
+            { key: 'label', type: 'text', label: 'Renk adı', max: 14, placeholder: 'Siyah' },
           ],
         },
       ],
@@ -591,7 +670,7 @@ const variantsTemplate = {
         { key: 'showWhatsapp', type: 'toggle', label: 'WhatsApp ikonu' },
         { key: 'showInstagram', type: 'toggle', label: 'Instagram ikonu' },
         { key: 'showFacebook', type: 'toggle', label: 'Facebook ikonu' },
-        { key: 'footer', type: 'text', label: 'Alt bant yazısı (isteğe bağlı)', max: 50, placeholder: 'WhatsApp +90 ...' },
+        { key: 'footer', type: 'text', label: 'Alt bant yazısı', max: 48, placeholder: 'WhatsApp +90 ...' },
       ],
     },
   ],
@@ -601,8 +680,7 @@ const variantsTemplate = {
     accent: '#f5c518',
     logo: DEFAULT_LOGO,
     brandName: 'RuhaTech',
-    modelTitle: 'iPhone',
-    models: '13/14\n14 Pro Max\n15\n15 Pro\n15 Pro Max\n16\n16 Pro\n16 Pro Max\n17\n17 Pro\n17 Pro Max',
+    brands: [{ name: 'iPhone', models: '13/14\n14 Pro Max\n15\n15 Pro\n15 Pro Max\n16\n16 Pro\n16 Pro Max\n17\n17 Pro\n17 Pro Max' }],
     photo1: '',
     photo2: '',
     variants: ['Siyah', 'Gümüş', 'Altın', 'Turuncu', 'Titanyum'].map((label) => ({ image: '', label })),
@@ -611,11 +689,9 @@ const variantsTemplate = {
     showFacebook: true,
     footer: DEFAULT_CONTACT,
   }),
-  render(v, { img }) {
+  render(v, { img, preview }) {
     const acc = safeColor(v.accent, '#f5c518');
-    const models = lines(v.models);
-    // Liste kutuya sığsın: model sayısı arttıkça yazı küçülür.
-    const fs = Math.max(15, Math.min(30, Math.floor(340 / (Math.max(models.length, 1) * 1.28))));
+    const L = renkLayout(v, preview);
     const photos = [img(v.photo1), img(v.photo2)].filter(Boolean);
     const variants = (v.variants || []).filter((it) => it.image || trim(it.label));
     const anyLabel = variants.some((it) => trim(it.label));
@@ -625,26 +701,53 @@ const variantsTemplate = {
     // Uzun başlık şeride sığsın (sosyal ikonlar varken yer daha dar).
     const room = socials.length ? 26 : 34;
     const titleFs = Math.max(22, Math.min(40, Math.floor(40 * room / Math.max(head.length, room))));
+    // Boş alanlar yalnızca önizlemede soluk ipucuyla gösterilir; indirilen görsele girmez.
+    const ph = (text) => (preview ? `<span class="ps-ph">${esc(text)}</span>` : '');
+
+    // Fotoğraf sağda değilse kartlar satırı doldurur; genişleyen kartta modeller
+    // tek uzun sütun yerine genişliğe göre 2-4 sütuna dağılır.
+    const sumW = L.cards.reduce((s, c) => s + c.w, 0) + R.gap * Math.max(0, L.cards.length - 1);
+    const growIc = (c) => {
+      const w = sumW <= R.inner ? c.w + (R.inner - sumW) * (c.w / (sumW - R.gap * (L.cards.length - 1))) : c.w;
+      return Math.max(c.ic, Math.min(4, Math.floor(w / 230), Math.ceil(c.models.length / 4)));
+    };
+    const card = (c, grow) => {
+      const ic = grow ? growIc(c) : c.ic;
+      return `
+      <div class="r-models" style="${grow ? `flex:1 1 ${c.w}px` : `flex:0 0 ${c.w}px`}">
+        <span class="r-models-tag">${c.name ? esc(c.name) : ph('Marka adı')}</span>
+        <div class="r-models-list${ic > 1 ? ' grid' : ''}"${ic > 2 ? ` style="grid-template-columns:repeat(${ic},minmax(0,1fr))"` : ''}>
+          ${c.models.length ? c.models.map((m) => `<div>${esc(m)}</div>`).join('') : ph('Model ekleyin')}
+        </div>
+      </div>`;
+    };
+    const photoBox = (p) => `<div class="r-photo" style="background-image:url('${esc(p)}')"></div>`;
+    const photoHTML = photos.length ? photos.map(photoBox).join('') : (preview ? `<div class="r-photo r-photo-empty">${noImage()}<span class="ps-ph">Ortam fotoğrafı</span></div>` : '');
+
+    let middle;
+    if (L.side) {
+      middle = `<section class="r-main">
+        <div class="r-brands-area">${L.cards.map((c) => card(c, false)).join('')}</div>
+        <div class="r-photo-area${L.box.stack ? ' stack' : ''}" style="width:${L.photoW}px;min-height:${L.rowH}px">${photoHTML}</div>
+      </section>`;
+    } else {
+      middle = `
+      ${L.cards.length ? `<section class="r-main"><div class="r-brands-area wrap">${L.cards.map((c) => card(c, true)).join('')}</div></section>` : ''}
+      ${photoHTML ? `<section class="r-photos">${photoHTML}</section>` : ''}`;
+    }
+
     return `
     <div class="ps-poster pst-renkler" style="${themeVars(acc)}">
       <header class="r-head">
         <span class="r-logo">${logo ? `<img src="${esc(logo)}" alt="">` : `<b>${esc(up(v.brandName || ''))}</b>`}</span>
         <div class="r-bar">
-          <h1 class="r-title" style="font-size:${titleFs}px">${esc(up(head))}</h1>
+          <h1 class="r-title" style="font-size:${titleFs}px">${head ? esc(up(head)) : ph('ÜRÜN KODU VE ADI')}</h1>
           ${socials.length ? `<span class="r-socials">${socials.map(socialIcon).join('')}</span>` : ''}
         </div>
       </header>
-      <section class="r-top${photos.length ? '' : ' no-photo'}">
-        ${models.length || trim(v.modelTitle) ? `
-        <div class="r-models">
-          ${trim(v.modelTitle) ? `<span class="r-models-tag">${esc(v.modelTitle)}</span>` : ''}
-          <div class="r-models-list" style="font-size:${fs}px">${models.map((m) => `<div>${esc(m)}</div>`).join('')}</div>
-        </div>` : ''}
-        ${photos.map((p) => `<div class="r-photo" style="background-image:url('${esc(p)}')"></div>`).join('')}
-        ${!photos.length ? `<div class="r-photo r-photo-empty">${noImage()}</div>` : ''}
-      </section>
+      ${middle}
       ${variants.length ? `
-      <section class="r-variants n${variants.length}">
+      <section class="r-variants n${Math.min(variants.length, 8)}">
         ${variants.map((it) => {
           const src = img(it.image);
           return `<div class="r-var">

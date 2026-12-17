@@ -551,12 +551,12 @@ const R = {
   pairMin: 500,     // iki fotoğraf yan yana için en az genişlik
   rowMin: 440,      // fotoğraflı satırın en az yüksekliği
 };
-const MODEL_LIMIT = 10;
+const MODEL_LIMIT = 20;
 const MODEL_CHARS = 28;
 // Elle ayar alanlarının sınırları ve varsayılanları
 const BOX = {
   w: { min: 180, max: 520, step: 4, def: 248 },
-  h: { min: 190, max: 900, step: 10, def: 190 },   // en küçük değer = otomatik (modellere göre)
+  h: { min: 190, max: 1300, step: 10, def: 190 },   // en küçük değer = otomatik (modellere göre)
   modelFs: { min: 14, max: 36, step: 1, def: 24 },
   brandFs: { min: 16, max: 40, step: 1, def: 28 },
   line: { min: 100, max: 180, step: 5, def: 130 }, // satır aralığı, % olarak

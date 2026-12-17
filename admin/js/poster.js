@@ -236,6 +236,8 @@ const help = (f, extra = '') => (f.help || extra ? `<div class="help-text">${esc
 /** "12/40" karakter sayacı: sınırı olan metin alanlarının etiket satırında. */
 const charCount = (f, path, val) => (f.max ? `<span class="ps-count${String(val ?? '').length >= f.max ? ' full' : ''}" data-count-for="${path}">${String(val ?? '').length}/${f.max}</span>` : '');
 const labelWithCount = (f, id, path, val) => `<div class="ps-label-row"><label for="${id}">${escapeHtml(f.label)}</label>${charCount(f, path, val)}</div>`;
+/** Sürgü değerinin yazısı: "248 px", en küçük değerde "Otomatik" gibi. */
+const rangeText = (f, n) => (f.autoLabel && n <= f.min ? f.autoLabel : `${n}${f.unit ? ' ' + f.unit : ''}`);
 /** Etiket (kutucuk) öğesini tek satıra ve karakter sınırına indirger. */
 const clipTag = (f, t) => {
   const s = String(t || '').replace(/\s+/g, ' ').trim();
@@ -243,6 +245,7 @@ const clipTag = (f, t) => {
 };
 
 function fieldHTML(f, obj, prefix) {
+  if (f.when && !f.when(valuesFor(currentTpl()))) return '';
   if (f.type === 'section') {
     const key = 'sec:' + f.title;
     const open = openKeys.has(key) || (f.open && !closedKeys.has(key));
@@ -256,6 +259,10 @@ function fieldHTML(f, obj, prefix) {
     return `<button type="button" class="btn btn-block ps-fill" data-catalog-fill>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 7 12 3 4 7v10l8 4 8-4V7Z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>
       ${escapeHtml(f.label)}</button>`;
+  }
+
+  if (f.type === 'resetKeys') {
+    return `<button type="button" class="pl-linkbtn ps-reset-keys" data-reset-keys="${escapeHtml(f.keys.join(','))}">${escapeHtml(f.label)}</button>`;
   }
 
   const path = prefix + f.key;
@@ -291,6 +298,16 @@ function fieldHTML(f, obj, prefix) {
             ${f.catalog ? `<button type="button" class="btn btn-sm" data-catalog-img="${path}">Katalogdan</button>` : ''}
             ${src ? `<button type="button" class="btn btn-sm pl-btn-ghost" data-img-clear="${path}">Kaldır</button>` : ''}
           </span>
+        </div>${help(f)}</div>`;
+    }
+    case 'range': {
+      const n = Number.isFinite(Number(val)) && val !== '' && val != null ? Number(val) : f.min;
+      return `<div class="field ps-range">
+        <div class="ps-label-row"><label for="${id}">${escapeHtml(f.label)}</label><span class="ps-count" data-range-for="${path}">${escapeHtml(rangeText(f, n))}</span></div>
+        <div class="ps-range-row">
+          <button type="button" class="ps-step" data-range-step="-1" data-range-path="${path}" aria-label="${escapeHtml(f.label)} azalt">−</button>
+          <input id="${id}" type="range" data-path="${path}" min="${f.min}" max="${f.max}" step="${f.step || 1}" value="${n}">
+          <button type="button" class="ps-step" data-range-step="1" data-range-path="${path}" aria-label="${escapeHtml(f.label)} artır">+</button>
         </div>${help(f)}</div>`;
     }
     case 'tags':
@@ -474,7 +491,12 @@ function onInput(e) {
   const tpl = currentTpl();
   const v = valuesFor(tpl);
   let value = el.type === 'checkbox' ? el.checked : el.value;
+  if (el.type === 'range') value = Number(value);
   const f = fieldForPath(tpl, path);
+  if (el.type === 'range' && f) {
+    const out = $('psForm').querySelector(`[data-range-for="${path}"]`);
+    if (out) out.textContent = rangeText(f, value);
+  }
   if (f && f.type === 'tags' && el.tagName === 'TEXTAREA') {
     // Toplu düzenleme: satır sayısı ve satır uzunluğu sınırı.
     let rows = value.split('\n');
@@ -507,6 +529,8 @@ function onInput(e) {
   // Liste öğesinin başlığını canlı güncelle (yeniden çizmeden, odak kaybolmasın).
   updateItemTitle(path);
   changed();
+  // Başka alanları gösterip gizleyen anahtar (ör. "Ortam fotoğrafları bölümü")
+  if (f && f.rerender) renderForm();
 }
 
 async function onFile(e) {
@@ -536,6 +560,22 @@ async function onFormClick(e) {
   const tpl = currentTpl();
   const v = valuesFor(tpl);
 
+  if (t.dataset.rangeStep) {
+    const input = $(domId(t.dataset.rangePath));
+    if (!input) return;
+    const step = Number(input.step) || 1;
+    const n = Math.min(Number(input.max), Math.max(Number(input.min), Number(input.value) + step * Number(t.dataset.rangeStep)));
+    input.value = String(n);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
+  if (t.dataset.resetKeys) {
+    const d = tpl.defaults();
+    for (const k of t.dataset.resetKeys.split(',')) v[k] = d[k];
+    renderForm();
+    changed();
+    return;
+  }
   if (t.dataset.swatch) {
     setAt(v, t.dataset.swatch, t.dataset.color);
     const input = $(domId(t.dataset.swatch));

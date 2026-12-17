@@ -70,6 +70,15 @@
 .ps-label-row label { flex: 1; min-width: 0; }
 .ps-count { flex: none; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); }
 .ps-count.full { color: #c0392b; }
+/* Sürgülü elle ayar: − [====o====] + */
+.ps-range-row { display: flex; align-items: center; gap: 10px; }
+.ps-range-row input[type="range"] { flex: 1; min-width: 0; height: 32px; accent-color: var(--accent); }
+.ps-step {
+  flex: none; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface); font-size: 22px; font-weight: 600; line-height: 1; color: var(--text); cursor: pointer;
+}
+.ps-step:active { background: var(--accent-soft); }
+.ps-reset-keys { display: block; margin: 2px 0 0 auto; }
 .ps-switch { min-height: 48px; }
 .ps-switch:last-child { border-bottom: none; }
 
@@ -471,17 +480,17 @@
    Kartlar sabit yükseklikte değil; model eklendikçe aşağı doğru uzar. */
 .pst-renkler .r-main { display: flex; gap: 16px; align-items: stretch; padding: 40px 18px 0; }
 .pst-renkler .r-brands-area { flex: 0 0 auto; display: flex; gap: 16px; align-items: stretch; }
-.pst-renkler .r-brands-area.wrap { flex: 1 1 auto; flex-wrap: wrap; row-gap: 40px; }
+.pst-renkler .r-main.center { justify-content: center; }
 .pst-renkler .r-photo-area { flex: 0 0 auto; display: flex; gap: 16px; }
 .pst-renkler .r-photo-area.stack { flex-direction: column; }
 .pst-renkler .r-photos { display: flex; gap: 16px; height: 440px; padding: 40px 18px 0; }
 .pst-renkler .r-models {
-  position: relative; flex: 0 0 250px; min-width: 0; margin-top: 18px; min-height: 260px;
+  position: relative; flex: 0 0 248px; width: 248px; min-width: 0; margin-top: 18px; min-height: 260px;
   display: flex; flex-direction: column; align-items: center;
   background: #fff; border: 2px solid #1a1a1a; border-radius: 26px;
 }
 .pst-renkler .r-models-tag {
-  margin-top: -24px; padding: 8px 34px 7px; max-width: 92%; overflow: hidden; white-space: nowrap;
+  margin-top: -24px; padding: 8px 20px 7px; max-width: 92%; overflow: hidden; white-space: nowrap;
   background: var(--acc); border: 2px solid #1a1a1a; border-radius: 22px;
   font-size: 28px; font-weight: 800; color: #111;
 }
@@ -506,19 +515,30 @@
   width: 78%; height: 18px; margin-top: -8px; border-radius: 50%;
   background: rgba(0, 0, 0, 0.12); box-shadow: 0 0 16px 8px rgba(0, 0, 0, 0.07);
 }
-.pst-renkler .r-var-label { margin-top: 16px; font-size: 18px; font-weight: 800; letter-spacing: 1.5px; color: #222; text-align: center; }
+.pst-renkler .r-var-label { max-width: 100%; margin-top: 16px; overflow: hidden; white-space: nowrap; font-size: 18px; font-weight: 800; letter-spacing: 1.5px; color: #222; text-align: center; }
 .pst-renkler .r-variants.n1 .r-var, .pst-renkler .r-variants.n2 .r-var { flex: 0 1 300px; }
 .pst-renkler .r-variants.n1, .pst-renkler .r-variants.n2 { justify-content: center; }
 .pst-renkler .r-variants.n6 .r-var-img img { max-height: 440px; }
 .pst-renkler .r-foot {
-  min-height: 34px; padding: 10px 20px; background: var(--acc);
+  min-height: 34px; padding: 10px 20px; white-space: nowrap; overflow: hidden; background: var(--acc);
   font-size: 20px; font-weight: 800; letter-spacing: 1px; color: #111; text-align: center;
 }
 .pst-renkler .r-foot:empty { padding: 0; }
+/* Alt bant: solda logo, ortada numara, sağda firma adı */
+.pst-renkler .r-foot.brand {
+  display: grid; grid-template-columns: 240px minmax(0, 1fr) 240px; align-items: center;
+  min-height: 68px; padding: 6px 18px;
+}
+.pst-renkler .r-foot-l { justify-self: start; display: flex; align-items: center; }
+.pst-renkler .r-foot-l img { max-width: 200px; max-height: 56px; }
+.pst-renkler .r-foot-c { overflow: hidden; }
+.pst-renkler .r-foot-r { justify-self: end; overflow: hidden; font-size: 22px; letter-spacing: 1px; }
+.pst-renkler .r-models-list { min-height: 0; overflow: hidden; }
+.pst-renkler .r-more { font-weight: 800; letter-spacing: 2px; opacity: 0.6; }
 .pst-renkler .r-variants.n7 .r-var-img img, .pst-renkler .r-variants.n8 .r-var-img img { max-height: 380px; }
 .pst-renkler .r-variants.n7, .pst-renkler .r-variants.n8 { gap: 10px; }
 
-.pst-renkler .r-models-list > div { max-width: 100%; word-break: break-word; }
+.pst-renkler .r-models-list > div { max-width: 100%; white-space: nowrap; overflow: hidden; }
 .pst-renkler .r-models-list.grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 14px; row-gap: 2px; align-content: center;

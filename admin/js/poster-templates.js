@@ -537,62 +537,93 @@ function socialIcon(key) {
 }
 
 // ---- Yerleşim ---------------------------------------------------------------
-// Marka kartları solda yan yana; ortam fotoğrafları sağda kalan alana sığdığı
-// kadar yerleşir (geniş alanda yan yana, dar alanda üst üste). Sağda yer
-// kalmazsa (çok marka) fotoğraflar kartların altına iner. Kartlar sabit
-// yükseklikte değildir: model eklendikçe aşağı doğru uzar, satır yüksekliği de
-// en uzun karta göre büyür.
+// Marka kutuları bir satırda en fazla 4 tane (kutu genişliği büyütülürse daha
+// az); fazlası alt satıra iner. Kutu genişliği/yüksekliği, yazı boyutları ve
+// satır aralığı formdan elle ayarlanır. Son satırda yer kalırsa ortam
+// fotoğrafları o satırın sağına sığdığı kadar yerleşir, kalmazsa en alta iner.
+// Sığmayan yazılar (model, marka, renk adı, başlık, alt bant) "…" ile kısalır;
+// sabit kutu yüksekliğine sığmayan modeller de son satırda "…" olarak görünür.
 const R = {
   inner: 1044,      // 1080 - 2×18 kenar boşluğu
   gap: 16,
-  card: 248,        // tek sütun model kartı (4 kart yan yana sığar)
-  card2: 470,       // çok modelli marka: 2 sütunlu kart
-  twoColAt: 17,     // bu sayıdan itibaren kart 2 sütun olur
+  maxPerRow: 4,
   photoMin: 230,    // sağda fotoğraf için gereken en az genişlik
   pairMin: 500,     // iki fotoğraf yan yana için en az genişlik
-  rowMin: 440,
-  line: 31,         // 24px yazı × 1.28 satır aralığı
-  cardChrome: 100,  // başlık etiketi + iç boşluklar
+  rowMin: 440,      // fotoğraflı satırın en az yüksekliği
 };
-const MODEL_LIMIT = 40;
+const MODEL_LIMIT = 10;
 const MODEL_CHARS = 28;
+// Elle ayar alanlarının sınırları ve varsayılanları
+const BOX = {
+  w: { min: 180, max: 520, step: 4, def: 248 },
+  h: { min: 190, max: 900, step: 10, def: 190 },   // en küçük değer = otomatik (modellere göre)
+  modelFs: { min: 14, max: 36, step: 1, def: 24 },
+  brandFs: { min: 16, max: 40, step: 1, def: 28 },
+  line: { min: 100, max: 180, step: 5, def: 130 }, // satır aralığı, % olarak
+};
+const num = (v, k) => {
+  const b = BOX[k];
+  const n = Number(v);
+  return Number.isFinite(n) && v !== '' && v !== null ? Math.min(b.max, Math.max(b.min, n)) : b.def;
+};
 
-function renkBrands(v) {
-  return (v.brands || []).map((b) => {
-    const models = lines(b.models);
-    const two = models.length >= R.twoColAt;
-    return { name: trim(b.name), models, w: two ? R.card2 : R.card, ic: two ? 2 : 1 };
-  });
+// ---- Yazı ölçümü + "…" ile kısaltma (html2canvas text-overflow çizmez) -------
+let measureCtx = null;
+function textWidth(t, fs, weight, ls = 0) {
+  if (typeof document === 'undefined') return t.length * fs * 0.6 + ls * t.length;
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+  measureCtx.font = `${weight} ${fs}px "Plus Jakarta Sans", Arial, sans-serif`;
+  return measureCtx.measureText(t).width * 1.03 + ls * t.length;
+}
+function fitText(text, fs, maxW, weight = 700, ls = 0) {
+  const t = String(text || '');
+  if (!t || textWidth(t, fs, weight, ls) <= maxW) return t;
+  let s = t;
+  while (s.length > 1 && textWidth(s + '…', fs, weight, ls) > maxW) s = s.slice(0, -1);
+  return s.trimEnd() + '…';
 }
 
-/** Yerleşimi hem çizim hem de kırpma oranı için tek yerden hesaplar. */
 function renkLayout(v, withPlaceholder = false) {
-  const cards = renkBrands(v);
-  const photoCount = [v.photo1, v.photo2].filter(Boolean).length;
-  const slots = photoCount || (withPlaceholder ? 1 : 0);
-  const brandsW = cards.reduce((s, c) => s + c.w, 0) + R.gap * Math.max(0, cards.length - 1);
-  const photoW = R.inner - brandsW - R.gap;
-  const side = slots > 0 && cards.length > 0 && photoW >= R.photoMin;
-  const cardH = (c) => R.cardChrome + Math.max(1, Math.ceil(c.models.length / c.ic)) * R.line;
-  const rowH = Math.max(R.rowMin, ...cards.map(cardH));
+  const boxW = num(v.boxW, 'w');
+  const rawH = num(v.boxH, 'h');
+  const boxH = rawH <= BOX.h.min ? 0 : rawH;
+  const fs = num(v.modelFs, 'modelFs');
+  const brandFs = num(v.brandFs, 'brandFs');
+  const line = Math.round(fs * num(v.lineH, 'line') / 100);
+  const tagH = Math.round(brandFs * 1.25) + 19;          // etiket yüksekliği (kenarlık + iç boşluk)
+  const chrome = (tagH - 24) + 16 + 20 + 4;              // etiketin kutuya taşan kısmı + liste boşlukları + kenarlık
+  const perRow = Math.max(1, Math.min(R.maxPerRow, Math.floor((R.inner + R.gap) / (boxW + R.gap))));
+  // Sabit yükseklikte kutuya sığan model satırı; fazlası "…" ile gösterilir.
+  const fitRows = boxH ? Math.max(1, Math.floor((boxH - chrome) / line)) : MODEL_LIMIT;
+  const cards = (v.brands || []).map((b) => {
+    const all = lines(b.models).slice(0, MODEL_LIMIT);
+    const cut = all.length > fitRows;
+    return { name: trim(b.name), models: cut ? all.slice(0, fitRows - 1) : all, more: cut };
+  });
+  const rows = [];
+  for (let i = 0; i < cards.length; i += perRow) rows.push(cards.slice(i, i + perRow));
+  const on = v.showPhotos !== false;
+  const photoCount = on ? [v.photo1, v.photo2].filter(Boolean).length : 0;
+  const slots = photoCount || (on && withPlaceholder ? 1 : 0);
+  const last = rows[rows.length - 1] || [];
+  const photoW = R.inner - last.length * (boxW + R.gap);
+  const side = slots > 0 && last.length > 0 && photoW >= R.photoMin;
+  const cardH = (c) => (boxH || chrome + Math.max(1, c.models.length + (c.more ? 1 : 0)) * line) + 18;
+  const sideH = Math.max(R.rowMin, ...last.map(cardH));
   let box;
   if (side) {
     const pair = slots === 2 && photoW >= R.pairMin;
     const stack = slots === 2 && !pair;
-    box = {
-      pair, stack,
-      w: pair ? (photoW - R.gap) / 2 : photoW,
-      h: stack ? (rowH - R.gap) / 2 : rowH,
-    };
+    box = { pair, stack, w: pair ? (photoW - R.gap) / 2 : photoW, h: stack ? (sideH - R.gap) / 2 : sideH };
   } else {
     box = { pair: slots === 2, stack: false, w: slots === 2 ? (R.inner - R.gap) / 2 : R.inner, h: R.rowMin };
   }
-  return { cards, photoCount, side, photoW, rowH, box };
+  return { boxW, boxH, fs, brandFs, line, rows, photoCount, side, photoW, sideH, box };
 }
 
 // Kırpma düzenleyicisinde ilk seçenek: fotoğraf kutusunun o anki en/boy oranı.
 const PHOTO_ASPECTS = (v) => {
-  const { box } = renkLayout(v, true);
+  const { box } = renkLayout({ ...v, showPhotos: true }, true);
   const r = (box.w / box.h).toFixed(3);
   return [[r, `Kutuya uygun (${Math.round(box.w)}×${Math.round(box.h)})`]];
 };
@@ -601,6 +632,8 @@ function isBlankRenk(v) {
   return !trim(v.code) && !trim(v.title) && !(v.variants || []).length
     && (v.brands || []).every((b) => !lines(b.models).length);
 }
+
+const showPhotosOn = (v) => v.showPhotos !== false;
 
 const variantsTemplate = {
   id: 'renkler',
@@ -621,6 +654,14 @@ const variantsTemplate = {
       const d = this.defaults();
       for (const k of ['code', 'title', 'brands', 'variants']) v[k] = d[k];
     }
+    // "Model yazı boyutu" seçimi → elle ayarlanan piksel değeri
+    if ('modelSize' in v) {
+      v.modelFs = { l: 27, m: 24, s: 21, xs: 18 }[v.modelSize] || BOX.modelFs.def;
+      delete v.modelSize;
+    }
+    // Sınırlar sonradan geldi: fazlası kartta görünmeyeceği için formda da kırpılır.
+    v.brands = v.brands.slice(0, 8);
+    for (const b of v.brands) b.models = lines(b.models).slice(0, MODEL_LIMIT).join('\n');
   },
   fields: [
     {
@@ -628,14 +669,14 @@ const variantsTemplate = {
         { key: 'code', type: 'text', label: 'Ürün kodu', max: 12, placeholder: 'RZ012' },
         { key: 'title', type: 'text', label: 'Ürün adı', max: 36, placeholder: 'AG Diamond MagSafe Kapak' },
         { key: 'accent', type: 'color', label: 'Tema rengi', presets: ['#f5c518', ...ACCENT_PRESETS] },
-        { key: 'logo', type: 'image', label: 'Logo' },
-        { key: 'brandName', type: 'text', label: 'Firma adı', max: 24, help: 'Logo yoksa sol üstte yazılır.' },
+        { key: 'logo', type: 'image', label: 'Logo', help: 'Sol üstte ve alt bantta kullanılır.' },
+        { key: 'brandName', type: 'text', label: 'Firma adı', max: 24, help: 'Logo yoksa sol üstte yazılır; alt bantta numaranın sağında görünür.' },
       ],
     },
     {
       type: 'section', title: 'Markalar & modeller', open: true, fields: [
         {
-          key: 'brands', type: 'list', label: 'Marka', max: 6,
+          key: 'brands', type: 'list', label: 'Marka', max: 8,
           itemTitle: (b, i) => `${trim(b.name) || `Marka ${i + 1}`} · ${lines(b.models).length} model`,
           newItem: (i) => ({ name: `Marka ${i + 1}`, models: 'Model 1\nModel 2\nModel 3' }),
           fields: [
@@ -646,9 +687,20 @@ const variantsTemplate = {
       ],
     },
     {
+      type: 'section', title: 'Model kutuları (elle ayar)', open: true, fields: [
+        { key: 'boxW', type: 'range', label: 'Kutu genişliği', ...BOX.w, unit: 'px', help: 'Bir satıra en fazla 4 kutu sığar; genişletince satırdaki kutu sayısı azalır.' },
+        { key: 'boxH', type: 'range', label: 'Kutu yüksekliği', ...BOX.h, unit: 'px', autoLabel: 'Otomatik', help: 'Otomatik: modellere göre uzar. Sabit yükseklikte sığmayan modeller "…" ile gösterilir.' },
+        { key: 'modelFs', type: 'range', label: 'Model yazı boyutu', ...BOX.modelFs, unit: 'px' },
+        { key: 'lineH', type: 'range', label: 'Satır aralığı', ...BOX.line, unit: '%' },
+        { key: 'brandFs', type: 'range', label: 'Marka yazı boyutu', ...BOX.brandFs, unit: 'px' },
+        { type: 'resetKeys', label: 'Kutu ayarlarını sıfırla', keys: ['boxW', 'boxH', 'modelFs', 'lineH', 'brandFs'] },
+      ],
+    },
+    {
       type: 'section', title: 'Ortam fotoğrafları', open: true, fields: [
-        { key: 'photo1', type: 'image', label: 'Fotoğraf 1', catalog: true, aspects: PHOTO_ASPECTS },
-        { key: 'photo2', type: 'image', label: 'Fotoğraf 2 (isteğe bağlı)', catalog: true, aspects: PHOTO_ASPECTS, help: 'Fotoğraflar marka kartlarının sağında, kalan alana sığdığı kadar yer alır. "Düzenle" ile görünecek alanı seçin.' },
+        { key: 'showPhotos', type: 'toggle', label: 'Ortam fotoğrafları bölümü', rerender: true },
+        { key: 'photo1', type: 'image', label: 'Fotoğraf 1', catalog: true, aspects: PHOTO_ASPECTS, when: showPhotosOn },
+        { key: 'photo2', type: 'image', label: 'Fotoğraf 2 (isteğe bağlı)', catalog: true, aspects: PHOTO_ASPECTS, when: showPhotosOn, help: 'Son satırdaki kutuların sağında yer varsa fotoğraflar oraya sığdığı kadar yerleşir; yer yoksa en alta iner. "Düzenle" ile görünecek alanı seçin.' },
       ],
     },
     {
@@ -666,11 +718,12 @@ const variantsTemplate = {
       ],
     },
     {
-      type: 'section', title: 'Sosyal medya & alt bilgi', fields: [
+      type: 'section', title: 'Sosyal medya & alt bant', fields: [
         { key: 'showWhatsapp', type: 'toggle', label: 'WhatsApp ikonu' },
         { key: 'showInstagram', type: 'toggle', label: 'Instagram ikonu' },
         { key: 'showFacebook', type: 'toggle', label: 'Facebook ikonu' },
         { key: 'footer', type: 'text', label: 'Alt bant yazısı', max: 48, placeholder: 'WhatsApp +90 ...' },
+        { key: 'footerBrand', type: 'toggle', label: 'Alt bantta logo (solda) ve firma adı (sağda)' },
       ],
     },
   ],
@@ -680,84 +733,99 @@ const variantsTemplate = {
     accent: '#f5c518',
     logo: DEFAULT_LOGO,
     brandName: 'RuhaTech',
-    brands: [{ name: 'iPhone', models: '13/14\n14 Pro Max\n15\n15 Pro\n15 Pro Max\n16\n16 Pro\n16 Pro Max\n17\n17 Pro\n17 Pro Max' }],
+    brands: [{ name: 'iPhone', models: '14 Pro Max\n15\n15 Pro\n15 Pro Max\n16\n16 Pro\n16 Pro Max\n17\n17 Pro\n17 Pro Max' }],
+    boxW: BOX.w.def,
+    boxH: BOX.h.def,
+    modelFs: BOX.modelFs.def,
+    lineH: BOX.line.def,
+    brandFs: BOX.brandFs.def,
+    showPhotos: true,
     photo1: '',
     photo2: '',
-    variants: ['Siyah', 'Gümüş', 'Altın', 'Turuncu', 'Titanyum'].map((label) => ({ image: '', label })),
+    variants: ['Siyah', 'Gümüş', 'Altın', 'Turuncu', 'Titanyum', 'Lacivert', 'Kırmızı'].map((label) => ({ image: '', label })),
     showWhatsapp: true,
     showInstagram: true,
     showFacebook: true,
     footer: DEFAULT_CONTACT,
+    footerBrand: true,
   }),
   render(v, { img, preview }) {
     const acc = safeColor(v.accent, '#f5c518');
     const L = renkLayout(v, preview);
-    const photos = [img(v.photo1), img(v.photo2)].filter(Boolean);
-    const variants = (v.variants || []).filter((it) => it.image || trim(it.label));
+    const photos = v.showPhotos === false ? [] : [img(v.photo1), img(v.photo2)].filter(Boolean);
+    const variants = (v.variants || []).filter((it) => it.image || trim(it.label)).slice(0, 8);
     const anyLabel = variants.some((it) => trim(it.label));
     const socials = ['whatsapp', 'instagram', 'facebook'].filter((k) => v['show' + k[0].toUpperCase() + k.slice(1)]);
     const logo = img(v.logo);
-    const head = [trim(v.code), trim(v.title)].filter(Boolean).join(' ');
-    // Uzun başlık şeride sığsın (sosyal ikonlar varken yer daha dar).
-    const room = socials.length ? 26 : 34;
-    const titleFs = Math.max(22, Math.min(40, Math.floor(40 * room / Math.max(head.length, room))));
+    const head = up([trim(v.code), trim(v.title)].filter(Boolean).join(' '));
+    // Uzun başlık şeride sığsın: önce yazı 40 → 22 px küçülür, yine sığmazsa "…".
+    // Şerit 896 px: 34 sol boşluk, sosyal ikonlar (58 + 10 aralık + 36 kenar) ve 16 aralık.
+    const socialsW = socials.length ? socials.length * 58 + (socials.length - 1) * 10 + 36 + 16 : 0;
+    const titleMax = 896 - 34 - socialsW - 6;
+    let titleFs = 40;
+    while (titleFs > 22 && textWidth(head, titleFs, 800, -0.5) > titleMax) titleFs -= 1;
     // Boş alanlar yalnızca önizlemede soluk ipucuyla gösterilir; indirilen görsele girmez.
     const ph = (text) => (preview ? `<span class="ps-ph">${esc(text)}</span>` : '');
 
-    // Fotoğraf sağda değilse kartlar satırı doldurur; genişleyen kartta modeller
-    // tek uzun sütun yerine genişliğe göre 2-4 sütuna dağılır.
-    const sumW = L.cards.reduce((s, c) => s + c.w, 0) + R.gap * Math.max(0, L.cards.length - 1);
-    const growIc = (c) => {
-      const w = sumW <= R.inner ? c.w + (R.inner - sumW) * (c.w / (sumW - R.gap * (L.cards.length - 1))) : c.w;
-      return Math.max(c.ic, Math.min(4, Math.floor(w / 230), Math.ceil(c.models.length / 4)));
-    };
-    const card = (c, grow) => {
-      const ic = grow ? growIc(c) : c.ic;
-      return `
-      <div class="r-models" style="${grow ? `flex:1 1 ${c.w}px` : `flex:0 0 ${c.w}px`}">
-        <span class="r-models-tag">${c.name ? esc(c.name) : ph('Marka adı')}</span>
-        <div class="r-models-list${ic > 1 ? ' grid' : ''}"${ic > 2 ? ` style="grid-template-columns:repeat(${ic},minmax(0,1fr))"` : ''}>
-          ${c.models.length ? c.models.map((m) => `<div>${esc(m)}</div>`).join('') : ph('Model ekleyin')}
+    const modelW = L.boxW - 32;                 // 2×14 iç boşluk + 2×2 kenarlık
+    const tagW = L.boxW * 0.92 - 44;           // etiketin iç boşluğu + kenarlığı
+    const card = (c) => `
+      <div class="r-models" style="flex:0 0 ${L.boxW}px;width:${L.boxW}px${L.boxH ? `;height:${L.boxH}px;min-height:0` : ''}">
+        <span class="r-models-tag" style="font-size:${L.brandFs}px">${c.name ? esc(fitText(c.name, L.brandFs, tagW, 800)) : ph('Marka adı')}</span>
+        <div class="r-models-list" style="font-size:${L.fs}px;line-height:${L.line}px">
+          ${c.models.length ? c.models.map((m) => `<div>${esc(fitText(m, L.fs, modelW, 700))}</div>`).join('') : (c.more ? '' : ph('Model ekleyin'))}
+          ${c.more ? '<div class="r-more">…</div>' : ''}
         </div>
       </div>`;
-    };
     const photoBox = (p) => `<div class="r-photo" style="background-image:url('${esc(p)}')"></div>`;
-    const photoHTML = photos.length ? photos.map(photoBox).join('') : (preview ? `<div class="r-photo r-photo-empty">${noImage()}<span class="ps-ph">Ortam fotoğrafı</span></div>` : '');
+    const photoHTML = photos.length ? photos.map(photoBox).join('')
+      : (preview && v.showPhotos !== false ? `<div class="r-photo r-photo-empty">${noImage()}<span class="ps-ph">Ortam fotoğrafı</span></div>` : '');
 
-    let middle;
-    if (L.side) {
-      middle = `<section class="r-main">
-        <div class="r-brands-area">${L.cards.map((c) => card(c, false)).join('')}</div>
-        <div class="r-photo-area${L.box.stack ? ' stack' : ''}" style="width:${L.photoW}px;min-height:${L.rowH}px">${photoHTML}</div>
+    const rowsHTML = L.rows.map((row, ri) => {
+      const sideRow = L.side && ri === L.rows.length - 1;
+      return `<section class="r-main${sideRow ? '' : ' center'}">
+        <div class="r-brands-area">${row.map(card).join('')}</div>
+        ${sideRow ? `<div class="r-photo-area${L.box.stack ? ' stack' : ''}" style="width:${L.photoW}px;min-height:${L.sideH}px">${photoHTML}</div>` : ''}
       </section>`;
-    } else {
-      middle = `
-      ${L.cards.length ? `<section class="r-main"><div class="r-brands-area wrap">${L.cards.map((c) => card(c, true)).join('')}</div></section>` : ''}
-      ${photoHTML ? `<section class="r-photos">${photoHTML}</section>` : ''}`;
-    }
+    }).join('');
+
+    const varW = variants.length ? (R.inner - (variants.length > 6 ? 10 : 14) * (variants.length - 1)) / Math.max(variants.length, 3) : 0;
+    // Alt bant: numara ortada; solda logo, sağda firma adı (isteğe bağlı).
+    const footBrand = v.footerBrand !== false;
+    const footName = trim(v.brandName);
+    const footText = trim(v.footer);
+    const sideW = footBrand ? 240 : 0;
+    const footHTML = footBrand && (logo || footName || footText) ? `
+      <footer class="r-foot brand">
+        <span class="r-foot-l">${logo ? `<img src="${esc(logo)}" alt="">` : ''}</span>
+        <span class="r-foot-c">${footText ? esc(fitText(footText, 20, 1044 - 2 * sideW, 800, 1)) : ''}</span>
+        <span class="r-foot-r">${footName ? esc(fitText(up(footName), 22, sideW - 10, 800, 1)) : ''}</span>
+      </footer>`
+      : `<footer class="r-foot">${footText ? esc(fitText(footText, 20, 1020, 800, 1)) : ''}</footer>`;
 
     return `
     <div class="ps-poster pst-renkler" style="${themeVars(acc)}">
       <header class="r-head">
-        <span class="r-logo">${logo ? `<img src="${esc(logo)}" alt="">` : `<b>${esc(up(v.brandName || ''))}</b>`}</span>
+        <span class="r-logo">${logo ? `<img src="${esc(logo)}" alt="">` : `<b>${esc(fitText(up(v.brandName || ''), 24, 136, 800, 1))}</b>`}</span>
         <div class="r-bar">
-          <h1 class="r-title" style="font-size:${titleFs}px">${head ? esc(up(head)) : ph('ÜRÜN KODU VE ADI')}</h1>
+          <h1 class="r-title" style="font-size:${titleFs}px">${head ? esc(fitText(head, titleFs, titleMax, 800, -0.5)) : ph('ÜRÜN KODU VE ADI')}</h1>
           ${socials.length ? `<span class="r-socials">${socials.map(socialIcon).join('')}</span>` : ''}
         </div>
       </header>
-      ${middle}
+      ${rowsHTML}
+      ${!L.side && photoHTML ? `<section class="r-photos">${photoHTML}</section>` : ''}
       ${variants.length ? `
-      <section class="r-variants n${Math.min(variants.length, 8)}">
+      <section class="r-variants n${variants.length}">
         ${variants.map((it) => {
           const src = img(it.image);
           return `<div class="r-var">
             <div class="r-var-img">${src ? `<img src="${esc(src)}" alt="">` : noImage()}</div>
             <i class="r-var-floor"></i>
-            ${anyLabel ? `<span class="r-var-label">${esc(up(it.label || ''))}</span>` : ''}
+            ${anyLabel ? `<span class="r-var-label">${esc(fitText(up(it.label || ''), 18, varW - 6, 800, 1.5))}</span>` : ''}
           </div>`;
         }).join('')}
       </section>` : ''}
-      <footer class="r-foot">${trim(v.footer) ? esc(v.footer) : ''}</footer>
+      ${footHTML}
     </div>`;
   },
 };
